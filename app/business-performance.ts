@@ -12,6 +12,7 @@ export type Metric=keyof typeof metricNames;
 export const metrics=Object.keys(metricNames) as Metric[];
 export type Series=Partial<Record<Metric,Record<string,number>>>;
 export type Report={id:string;series:Series;at:string;error?:string};
+export type Snapshot=Report & {month:string;keywords?:KeywordPage;keywordError?:string;historyAt:string};
 export type SearchTerm={term:string;value:number;limited:boolean};
 export type KeywordPage={terms:SearchTerm[];next:string};
 export const groups={
@@ -44,6 +45,7 @@ function count(value:unknown){
 }
 export function parseDaily(response:Payload,start:string,end:string):Series{
   const series:Series={};
+  const checked=new Set<string>();
   for(const group of response.multiDailyMetricTimeSeries||[]){
     for(const {dailyMetric:key,timeSeries} of group.dailyMetricTimeSeries||[]){
       if(!metrics.includes(key))continue;
@@ -51,7 +53,8 @@ export function parseDaily(response:Payload,start:string,end:string):Series{
         const d=point.date;
         if(!d)continue;
         const day=[d.year,String(d.month).padStart(2,'0'),String(d.day).padStart(2,'0')].join('-');
-        if(day<start||day>end||!validDate(day))continue;
+        if(day<start||day>end)continue;
+        if(!checked.has(day)){if(!validDate(day))continue;checked.add(day);}
         // Google omits the value for zero, but a missing date is unknown.
         (series[key]??={})[day]=point.value===undefined?0:count(point.value);
       }
@@ -147,23 +150,3 @@ export function reportChunks(range:ReturnType<typeof period>){
   return chunks;
 }
 
-export async function loadSeries(id:string,range:ReturnType<typeof period>,
-  fetchPart:(dates:{start:string;end:string})=>Promise<Report>,cancelled:()=>boolean){
-  const result:Report={id,series:{},at:''};
-  for(const dates of reportChunks(range)){
-    if(cancelled())break;
-    try{
-      const part=await fetchPart(dates);
-      if(!result.at)result.at=part.at;
-      for(const metric of metrics){
-        const data=part.series[metric];
-        if(data)Object.assign(result.series[metric]??={},data);
-      }
-    }catch(error){
-      if(!result.at)throw error;
-      result.error='Data periode lama tidak lengkap. '+(error as Error).message;
-      break;
-    }
-  }
-  return result;
-}

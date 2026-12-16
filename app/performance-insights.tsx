@@ -3,24 +3,32 @@ import {useCallback,useEffect,useMemo,useState} from 'react';
 import {ArrowUpDown,ChevronRight,MapPin,Search} from 'lucide-react';
 import {localDate,monthKey,previousMonth,type Location} from './metrics';
 import {addDays,rangeLabel} from './periods';
-import {chartBars,datesFor,intervalBounds,intervals,type PerformanceInterval,groupKeys,highlights,period,titles,totals,type Group,type KeywordPage,type Report} from './business-performance';
+import {chartBars,datesFor,intervalBounds,intervals,type PerformanceInterval,groupKeys,highlights,period,titles,totals,type Group,type KeywordPage,type Snapshot,type Report} from './business-performance';
 import ListPagination,{usePagination} from './list-pagination';
 import {clientApi} from './client-api';
 import {previewReport} from './report-preview';
-import {Run,stamp,fmt} from './report-controls';
+import {stamp,fmt} from './report-controls';
 
-function Keywords({location,demo}:{location:Location;demo:boolean}){
+function Keywords({location,demo,snapshot,cache}:{location:Location;demo:boolean;snapshot?:Snapshot;cache:Map<string,KeywordPage>}){
   const latest=previousMonth(monthKey());
   const [month,setMonth]=useState(latest);
   const [data,setData]=useState<KeywordPage>(),[error,setError]=useState(''),[busy,setBusy]=useState(true);
   const fetchPage=useCallback(async(next='')=>{
+    const key=[location.id,month,next].join('|');
+    if(!demo&&month===latest&&!next){
+      if(snapshot?.keywords)return snapshot.keywords;
+      throw Error(snapshot?.keywordError||'Kata pencarian belum tersedia. Gunakan Sinkronkan semua.');
+    }
+    const saved=cache.get(key);
+    if(!demo&&saved)return saved;
     const page:KeywordPage=demo?{terms:['esim bali','sim card near me','telkomsel bali','balieasy'].map((term,i)=>({term,value:[172,82,47,15][i],limited:i===3})),next:''}
         :await clientApi('reports',{kind:'keywords',id:location.id,month,pageToken:next});
+    if(!demo)cache.set(key,page);
     return page;
-  },[demo,location.id,month]);
+  },[demo,location.id,month,cache,snapshot,latest]);
   useEffect(()=>{
     let live=true;
-    fetchPage().then(page=>{if(live)setData(page);}).catch(e=>{if(live)setError(e.message);})
+    fetchPage().then(page=>{if(live){setData(page);setError('');}}).catch(e=>{if(live)setError(e.message);})
       .finally(()=>{if(live)setBusy(false);});
     return ()=>{live=false;};
   },[fetchPage]);
@@ -39,7 +47,7 @@ function Keywords({location,demo}:{location:Location;demo:boolean}){
       <input type="month" disabled={busy} value={month} max={latest} aria-label="Bulan kata pencarian" onChange={e=>{if(e.target.value&&e.target.value<=latest&&e.target.value!==month){setBusy(true);setData(undefined);setError('');setMonth(e.target.value);}}}/></div>
     {pager.items.map(t=><div key={t.term} className="report-term"><Search size={14}/><span>{t.term}</span><b>{t.limited?'< ':''}{fmt(t.value)}</b></div>)}
     {busy&&<p className="report-inset">Memuat kata pencarian…</p>}
-    {error&&<p role="alert" className="report-warning">{error} <button className="text-button" onClick={()=>load(data?.next)}>Coba lagi</button></p>}
+    {error&&<p role="alert" className="report-warning">{error} {(data?.next||month!==latest)&&<button className="text-button" onClick={()=>load(data?.next)}>Coba lagi</button>}</p>}
     {!busy&&!error&&!data?.terms.length&&<p className="report-inset">Belum ada kata pencarian yang dilaporkan Google untuk bulan ini.</p>}
     {data?.next&&<button className="button report-inset" disabled={busy} onClick={()=>load(data.next)}>Muat kata lainnya</button>}
     {!!data?.terms.length&&<ListPagination pager={pager} label="kata pencarian"/>}
@@ -47,16 +55,16 @@ function Keywords({location,demo}:{location:Location;demo:boolean}){
 }
 
 type Range=ReturnType<typeof period>;
-type Props={locations:Location[];demo:boolean;onSelect:(id:string)=>void};
+type Props={locations:Location[];demo:boolean;onSelect:(id:string)=>void;reports:Record<string,Snapshot>;busy:boolean;keywordCache:Map<string,KeywordPage>};
 const summarize=(reports:Report[],range:Range,dates:ReturnType<typeof datesFor>)=>Object.fromEntries(groupKeys.map(k=>[k,totals(reports,range,k,dates)])) as Record<Group,ReturnType<typeof totals>>;
 
-function Results({locations,demo,onSelect,range,interval}:{range:Range;interval:PerformanceInterval}&Props){
+function Results({locations,demo,onSelect,range,interval,reports,busy,keywordCache}:{range:Range;interval:PerformanceInterval}&Props){
   const dates=useMemo(()=>datesFor(range),[range]);
-  const [reports,setReports]=useState<Record<string,Report>>({});
   const [active,setActive]=useState<Group>('maps'),[sort,setSort]=useState<Group>('maps'),[asc,setAsc]=useState(false);
   const available=useMemo(()=>locations.map(l=>demo?previewReport(l,range.previousStart,range.end):
     reports[l.id]||{id:l.id,at:'',series:{}} as Report),[locations,demo,range,reports]);
-  const loaded=available.filter(r=>Object.keys(r.series).length>0);
+  const loaded=available.filter(r=>Object.values(r.series).some(values=>dates.current.some(date=>values[date]!==undefined)));
+  const pending=busy&&!demo&&available.some(r=>!r.at);
   const stats=useMemo(()=>summarize(available,range,dates),[available,range,dates]);
   const list=useMemo(()=>locations.map((l,i)=>({l,report:available[i],stats:summarize([available[i]],range,dates)})).sort((a,b)=>{
     const x=a.stats[sort].value,y=b.stats[sort].value;
@@ -74,15 +82,12 @@ function Results({locations,demo,onSelect,range,interval}:{range:Range;interval:
     <div className="report-line">
       <div><h2>{rangeLabel(range.start,range.end)}</h2>
         <p>Pembanding {rangeLabel(range.previousStart,range.previousEnd)} · {loaded.length}/{locations.length} lokasi dengan data</p>
-        {earliest&&<p>Pemeriksaan terlama {stamp(earliest)}</p>}
+        {earliest&&<p>Performa diperbarui paling awal {stamp(earliest)}</p>}
       </div>
-      {!demo&&<Run key={locations.map(l=>l.id).join(',')} locations={locations} label={loaded.length?'Perbarui performa':'Ambil data Google'}
-        body={{kind:'daily',start:range.start,end:range.end}}
-        receive={(id,result,error)=>setReports(old=>({...old,[id]:result as Report||{id,at:'',series:{},error}}))}/>}
     </div>
     {!loaded.length?<section className="panel report-blank">
-      <MapPin size={28}/><h2>{available.some(r=>r.at||r.error)?'Belum ada data untuk periode ini':'Lihat interaksi pelanggan di Google'}</h2>
-      <p>Pilih “Ambil data Google” untuk memuat tayangan, permintaan rute, klik telepon dan klik situs dari Business Profile Performance API.</p>
+      <MapPin size={28}/><h2>{pending?'Memuat performa lokasi…':'Belum ada data untuk periode ini'}</h2>
+      <p>{pending?'Grafik akan muncul otomatis setelah data diterima.':available.some(r=>r.at)?'Coba rentang tanggal lain. Riwayat mengikuti data yang tersedia dari Google.':'Gunakan Sinkronkan semua di bagian atas halaman untuk memuat review dan performa.'}</p>
     </section>:<>
       <div className="report-cards five">{groupKeys.map(k=>{
         const s=stats[k];
@@ -141,7 +146,7 @@ function Results({locations,demo,onSelect,range,interval}:{range:Range;interval:
         <ListPagination pager={pager} label="performa profil"/>
       </section>
     </>}
-    {locations.length===1&&<Keywords key={locations[0].id} location={locations[0]} demo={demo}/>}
+    {locations.length===1&&!pending&&<Keywords key={locations[0].id} location={locations[0]} demo={demo} snapshot={reports[locations[0].id]} cache={keywordCache}/>}
   </>;
 }
 export default function PerformanceInsights(props:Props){
@@ -170,6 +175,6 @@ export default function PerformanceInsights(props:Props){
       <p>Rentang ini hanya mencakup satu {intervals[interval].unit}. <button className="text-button" onClick={()=>{
         setPreset('years');setStart(yearStart);setEnd(yesterday);
       }}>Lihat sejak awal tahun lalu →</button></p>}
-    {range?<Results {...props} key={start+end} range={range} interval={interval}/>:<p role="alert" className="report-warning">Pilih 1–731 hari hingga hari ini.</p>}
+    {range?<Results {...props} range={range} interval={interval}/>:<p role="alert" className="report-warning">Pilih 1–731 hari hingga hari ini.</p>}
   </div>;
 }

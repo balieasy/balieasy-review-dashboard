@@ -3,7 +3,6 @@ import {useEffect,useRef,useState} from 'react';
 import type {Location} from './metrics';
 import {RefreshCw} from 'lucide-react';
 import {clientApi} from './client-api';
-import {loadSeries,period} from './business-performance';
 
 export const fmt=(n:number|null)=>n===null?'—':n.toLocaleString('id-ID',{maximumFractionDigits:1});
 export const stamp=(iso?:string)=>iso?new Date(iso).toLocaleString('id-ID',{timeZone:'Asia/Makassar',dateStyle:'medium',timeStyle:'short'})+' WITA':'Belum diperiksa';
@@ -20,15 +19,9 @@ export function Run({locations,label,body,receive,disabled=false}:{
     setErrors([]);setProgress(0);
     for(const [i,l] of locations.entries()){
       try{
-        const result=body.kind==='daily'
-          ?await loadSeries(l.id,period(body.start,body.end),dates=>clientApi('reports',{kind:'daily',...dates,id:l.id}),()=>generation.current!==run)
-          :await clientApi('reports',{...body,id:l.id});
+        const result=await clientApi('reports',{...body,id:l.id});
         if(generation.current!==run)return;
         receive(l.id,result,'');
-        if(result?.error){
-          setErrors(old=>[...old,l.title+' — '+result.error]);
-          if(/batas permintaan|hubungkan ulang|sesi dashboard/i.test(result.error))break;
-        }
       }catch(error){
         if(generation.current!==run)return;
         const message=(error as Error).message;

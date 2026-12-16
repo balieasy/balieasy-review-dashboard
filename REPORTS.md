@@ -18,13 +18,15 @@ Skor 0–100 menggunakan kriteria internal yang dapat diubah di `app/profile-aud
 
 ## Performa
 
-Pilih periode 7, 30 atau 90 hari hingga kemarin, 12 bulan kalender penuh, sejak awal tahun lalu hingga kemarin, atau rentang manual hingga 731 hari. Klik **Ambil data Google**, lalu pilih kartu metrik. Rentang panjang dimuat bertahap dari tanggal terbaru. Ketersediaan riwayat mengikuti data yang dikembalikan Google.
+Pilih periode 7, 30 atau 90 hari hingga kemarin, 12 bulan kalender penuh, sejak awal tahun lalu hingga kemarin, atau rentang manual hingga 731 hari. Saat dashboard dibuka, satu proses memuat review, performa dan halaman pertama kata pencarian bulan penuh terakhir untuk seluruh cabang. **Sinkronkan semua** memperbarui data tersebut secara manual. Mengganti tanggal, interval, metrik dan lokasi menghitung ulang grafik di browser. Ketersediaan riwayat mengikuti data yang dikembalikan Google.
+
+Klik pemilih lokasi, ketik nama bisnis atau alamat, lalu centang satu per satu atau gunakan **Pilih semua hasil**. Pilihan dari beberapa pencarian dapat digabung sebelum menekan **Terapkan**. Grafik menjumlahkan lokasi pilihan dan tabel merinci tiap cabang. Pilihan grup hanya berlaku di Performance Insights.
 
 Pilih **Harian**, **Mingguan** (Senin–Minggu), **Bulanan**, **Kuartalan** (Q1–Q4), atau **Tahunan**. Mengganti interval menjumlahkan data harian yang sudah dimuat tanpa mengambilnya lagi. Tanda * di sumbu waktu berarti hanya sebagian periode kalender yang dipilih. Sorotan periode tertinggi hanya menggunakan periode kalender penuh dengan data lengkap. Arahkan kursor atau ketuk batang untuk melihat rentang dan nilainya.
 
- Periode pembanding langsung mendahului periode pilihan dan durasinya sama. Dashboard menghitung perubahan persentase hanya bila kedua periode lengkap dan nilai awal lebih dari nol. Cabang dengan kenaikan dan penurunan terbesar dipilih berdasarkan selisih jumlah pada periode lengkap. Tanda * menandai total parsial.
+Periode pembanding langsung mendahului periode pilihan dan durasinya sama. Dashboard menghitung perubahan persentase hanya bila kedua periode lengkap dan nilai awal lebih dari nol. Cabang dengan kenaikan dan penurunan terbesar dipilih berdasarkan selisih jumlah pada periode lengkap. Tanda * menandai total parsial.
 
-Pilih satu lokasi untuk memuat kata pencarian per bulan penuh. Nilai seperti **< 15** menunjukkan batas yang dilaporkan Google. Dashboard mempertahankan batas tersebut tanpa mengubahnya menjadi jumlah pasti. Data performa tetap di memori halaman.
+Pilih satu lokasi untuk memuat kata pencarian per bulan penuh. Nilai seperti **< 15** menunjukkan batas yang dilaporkan Google. Dashboard mempertahankan batas tersebut tanpa mengubahnya menjadi jumlah pasti. Permintaan kata pencarian untuk bulan lain atau halaman berikutnya dimuat terpisah saat diminta, lalu digunakan kembali selama sesi. Dashboard menyimpan performa per lokasi secara terenkripsi di D1. Data baru digunakan kembali selama 15 menit. Sinkronisasi memperbarui 180 hari terakhir dan memuat ulang riwayat lama setelah tujuh hari. Cache berusia 30 hari tidak digunakan.
 
 ## Pengoperasian
 

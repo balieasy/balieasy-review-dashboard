@@ -73,13 +73,14 @@ export async function callback(u:string,url:URL){
  if(b.scope&&!String(b.scope).split(' ').includes(SCOPE))throw new Error('Izin Business Profile belum diberikan.');
  await write(u,'token',{accessToken:b.access_token,refreshToken,expires:Date.now()+b.expires_in*1000});
  // A new authorization may refer to a different Google account; clear old account data.
+ await db().prepare('DELETE FROM settings WHERE substr(id,1,?)=?').bind((u+':performance:').length,u+':performance:').run();
  await db().prepare('DELETE FROM settings WHERE substr(id,1,?)=?').bind((u+':profile-audit:').length,u+':profile-audit:').run();
  await db().prepare('DELETE FROM snapshots WHERE user=?').bind(u).run();await write(u,'locations',[]);
 }
 export async function disconnect(u:string){
  const t=await read<Token>(u,'token');
  if(t){const r=await googleFetch('https://oauth2.googleapis.com/revoke',{method:'POST',body:new URLSearchParams({token:t.refreshToken})});if(!r.ok&&r.status!==400)throw new Error('Google belum berhasil mencabut akses. Coba lagi.');}
- await db().batch([db().prepare('DELETE FROM settings WHERE substr(id,1,?)=?').bind((u+':profile-audit:').length,u+':profile-audit:'),db().prepare('DELETE FROM settings WHERE id IN (?,?)').bind(u+':token',u+':locations'),db().prepare('DELETE FROM snapshots WHERE user=?').bind(u),db().prepare('DELETE FROM oauth_states WHERE user=?').bind(u),db().prepare('DELETE FROM settings WHERE substr(id,1,?)=?').bind((u+':replydraft:').length,u+':replydraft:'),db().prepare('DELETE FROM settings WHERE substr(id,1,?)=?').bind((u+':content:').length,u+':content:'),db().prepare('DELETE FROM settings WHERE substr(id,1,?)=?').bind((u+':content-lock:').length,u+':content-lock:'),db().prepare('DELETE FROM settings WHERE substr(id,1,?)=?').bind((u+':content-performance:').length,u+':content-performance:'),db().prepare('DELETE FROM settings WHERE substr(id,1,?)=?').bind((u+':content-bulk:').length,u+':content-bulk:')]);
+ await db().batch([db().prepare('DELETE FROM settings WHERE substr(id,1,?)=?').bind((u+':performance:').length,u+':performance:'),db().prepare('DELETE FROM settings WHERE substr(id,1,?)=?').bind((u+':profile-audit:').length,u+':profile-audit:'),db().prepare('DELETE FROM settings WHERE id IN (?,?)').bind(u+':token',u+':locations'),db().prepare('DELETE FROM snapshots WHERE user=?').bind(u),db().prepare('DELETE FROM oauth_states WHERE user=?').bind(u),db().prepare('DELETE FROM settings WHERE substr(id,1,?)=?').bind((u+':replydraft:').length,u+':replydraft:'),db().prepare('DELETE FROM settings WHERE substr(id,1,?)=?').bind((u+':content:').length,u+':content:'),db().prepare('DELETE FROM settings WHERE substr(id,1,?)=?').bind((u+':content-lock:').length,u+':content-lock:'),db().prepare('DELETE FROM settings WHERE substr(id,1,?)=?').bind((u+':content-performance:').length,u+':content-performance:'),db().prepare('DELETE FROM settings WHERE substr(id,1,?)=?').bind((u+':content-bulk:').length,u+':content-bulk:')]);
 }
 async function google(url:string,token:string){
  const allowed=['mybusinessaccountmanagement.googleapis.com','mybusinessbusinessinformation.googleapis.com','mybusiness.googleapis.com'];if(!allowed.includes(new URL(url).hostname))throw new Error('Endpoint tidak diizinkan.');
@@ -100,7 +101,12 @@ export async function discover(u:string){
  if(a.type==='ORGANIZATION'||a.type==='USER_GROUP'){const children=await paged('https://mybusinessaccountmanagement.googleapis.com/v1/accounts?parentAccount='+encodeURIComponent(a.name),'accounts',token);accounts.push(...children);continue;}
  const rows=await paged('https://mybusinessbusinessinformation.googleapis.com/v1/'+a.name+'/locations?readMask=name,title,storefrontAddress,metadata,latlng&pageSize=100','locations',token);
  for(const l of rows){if(!/^locations\/[a-zA-Z0-9_-]+$/.test(l.name))continue;if(locations.some(x=>x.id===l.name))continue;locations.push({id:l.name,account:a.name,title:l.title||l.name,address:(l.storefrontAddress?.addressLines||[]).join(', '),maps:l.metadata?.mapsUri||'',mapPoint:validMapPoint(l.latlng)?l.latlng:undefined,rating:0,total:0,reviews:[]});}}
- await write(u,'locations',locations);const existing=await db().prepare('SELECT id FROM snapshots WHERE user=?').bind(u).all<{id:string}>();const allowedIds=new Set(locations.map(l=>u+':'+l.id));for(const row of existing.results){if(!allowedIds.has(row.id))await db().prepare('DELETE FROM snapshots WHERE id=? AND user=?').bind(row.id,u).run();}return locations;
+ await write(u,'locations',locations);
+ const prefix=u+':performance:';
+ const cached=await db().prepare('SELECT id FROM settings WHERE id>=? AND id<?').bind(prefix,prefix+'~').all<{id:string}>();
+ const current=new Set(locations.map(l=>prefix+l.id));
+ for(const row of cached.results)if(!current.has(row.id))await db().prepare('DELETE FROM settings WHERE id=?').bind(row.id).run();
+ const existing=await db().prepare('SELECT id FROM snapshots WHERE user=?').bind(u).all<{id:string}>();const allowedIds=new Set(locations.map(l=>u+':'+l.id));for(const row of existing.results){if(!allowedIds.has(row.id))await db().prepare('DELETE FROM snapshots WHERE id=? AND user=?').bind(row.id,u).run();}return locations;
 }
 export async function syncLocation(u:string,id:string){
  const locations=await read<Location[]>(u,'locations');const l=locations?.find(x=>x.id===id);if(!l)throw new Error('Lokasi tidak ada dalam akun ini.');

@@ -19,6 +19,8 @@ globalThis.identity={userId:u};
 await build({stdin:{contents:`
   export * from './app/reports-server';
   export * from './app/business-performance';
+  export * from './app/sync-dashboard';
+  export * from './app/performance-locations';
   export * from './app/profile-audit';
   export {write,seal,read,disconnect} from './app/server';
   export {GET,POST} from './app/api/reports/route';
@@ -73,19 +75,6 @@ for(const length of [1,90,91,180,365,366,731]){
   });
   assert.deepEqual(combined,[...s.datesFor(r).previous,...s.datesFor(r).current]);
 }
-let received=0;
-const merged=await s.loadSeries(id,twoYears,async dates=>{
-  received++;
-  return {id,at:now,series:{CALL_CLICKS:{[dates.end]:42}}};
-},()=>received===2);
-assert.equal(Object.keys(merged.series.CALL_CLICKS).length,2);
-const some=await s.loadSeries(id,twoYears,async dates=>{
-  if(dates.end!==twoYears.end)throw Error('Unavailable');
-  return {id,at:now,series:{CALL_CLICKS:{[dates.end]:42}}};
-},()=>false);
-assert.match(some.error,/Unavailable/);
-assert.equal(some.series.CALL_CLICKS[twoYears.end],42);
-
 assert.throws(()=>s.period(start,'2099-01-01'));
 const daily={multiDailyMetricTimeSeries:[{dailyMetricTimeSeries:s.metrics.map((dailyMetric,i)=>({dailyMetric,timeSeries:{datedValues:[
   {date:{year:2024,month:2,day:29},value:'10'},{date:{year:2024,month:3,day:1},value:i===5?undefined:'15'}
@@ -159,7 +148,58 @@ assert.equal(calls.at(-1).searchParams.get('monthlyRange.start_month.month'),'3'
 assert.deepEqual(page.terms.map(t=>t.limited),[false,true]);
 assert.equal(page.next,'more');
 await assert.rejects(s.keywordReport(u,id,'2099-09'));
+const sampleLocations=[{id:'a',title:'eSIM Canggu',address:'Kayutulang No. 36'},{id:'b',title:'Visa Canggu',address:'Batu Bolong'},{id:'c',title:'eSIM Ubud',address:'Hanoman'}];
+assert.deepEqual(s.matchingLocations(sampleLocations,'CANGGU esim').map(x=>x.id),['a']);
+assert.deepEqual(s.matchingLocations(sampleLocations,'no 36').map(x=>x.id),['a']);
+let ids=s.toggleLocations([],s.matchingLocations(sampleLocations,'canggu'),true);
+ids=s.toggleLocations(ids,s.matchingLocations(sampleLocations,'esim'),true);
+assert.deepEqual(ids,['a','b','c']);
+ids=s.toggleLocations(ids,s.matchingLocations(sampleLocations,'visa'),false);
+assert.deepEqual(s.filterLocations(sampleLocations,ids).map(x=>x.id),['a','c']);
+assert.equal(s.filterLocations(sampleLocations,[]).length,3);
+const fetched=[],results=[];
+const run=await s.syncDashboard({locations:sampleLocations,reviews:true,refresh:true,
+  progress:()=>{},receive:r=>results.push(r.id),request:async (path,body)=>{
+    fetched.push(path+body.id);
+    if(path==='sync'&&body.id==='a')throw Error('offline');
+    return {id:body.id};
+  }});
+assert.deepEqual(fetched.sort(),['reportsa','reportsb','reportsc','synca','syncb','syncc']);
+assert.deepEqual(results.sort(),['a','b','c']);
+assert.equal(run.reviewed,2);
+assert.equal(run.performance,3);
+assert.equal((await post({kind:'performance',id:'locations/99',refresh:false})).status,400);
+const regularFetch=globalThis.fetch;
+let requests=0;
+globalThis.fetch=async(url,init)=>{
+  if(!url.includes('fetchMultiDaily'))return regularFetch(url,init);
+  requests++;
+  const q=new URL(url).searchParams;
+  const date=Object.fromEntries(['year','month','day'].map(k=>[k,Number(q.get('dailyRange.end_date.'+k))]));
+  return Response.json({multiDailyMetricTimeSeries:[{dailyMetricTimeSeries:[
+    {dailyMetric:'CALL_CLICKS',timeSeries:{datedValues:[{date,value:'0'}]}},
+    {dailyMetric:'WEBSITE_CLICKS',timeSeries:{datedValues:[{date,value:'3'}]}}
+  ]}]});
+};
+const cached=await (await post({kind:'performance',id,refresh:false})).json();
+assert.equal(requests,9);
+assert.equal(cached.keywords.terms[0].term,'first');
+assert.equal(Object.keys(cached.series.CALL_CLICKS).length,9);
+assert.equal(Object.values(cached.series.CALL_CLICKS)[0],0);
+assert.ok(!db.prepare('SELECT value FROM settings WHERE id=?').get(u+':performance:'+id).value.includes('first'));
+assert.deepEqual(await (await post({kind:'performance',id,refresh:false})).json(),cached);
+assert.equal(requests,9);
+const refreshed=await s.performanceSnapshot(u,id,true);
+assert.equal(requests,10);
+assert.deepEqual(refreshed.series,cached.series);
+await assert.rejects(s.performanceSnapshot('workspace:other',id,true));
+assert.equal(requests,10);
+globalThis.fetch=regularFetch;
 performanceStatus=429;
+const fallback=await s.performanceSnapshot(u,id,true);
+assert.match(fallback.error,/Batas permintaan/);
+assert.deepEqual(fallback.series,cached.series);
+console.log('PASS unified sync, search, multi-select, encrypted performance cache and fallback');
 await assert.rejects(s.dailyReport(u,id,start,end),/Batas permintaan/);
 await s.write(u,'profile-audit:'+id,{...full,at:'2020-01-01T00:00:00Z'});
 assert.deepEqual(await s.savedAudits(u),[]);
@@ -167,6 +207,7 @@ assert.equal(await s.read(u,'profile-audit:'+id),null);
 await s.write(u,'profile-audit:'+id,full);
 await s.write(u,'token',null);
 await s.disconnect(u);
+assert.equal(await s.read(u,'performance:'+id),null);
 assert.equal(await s.read(u,'profile-audit:'+id),null);
 db.close();
 console.log('PASS reports: audit, schedule, visibility, history, partial data, daily metrics, keywords and cleanup');

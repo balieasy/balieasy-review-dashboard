@@ -2,10 +2,10 @@ import {accessToken, db, open, read, write} from './server';
 import {googleFetch} from './google-fetch';
 import {readAuditMedia} from './content-server';
 import type {Location} from './metrics';
-import {monthKey, previousMonth} from './metrics';
-import {validDate} from './periods';
+import {localDate,monthKey, previousMonth} from './metrics';
+import {addDays,validDate} from './periods';
 import {age,auditLocation,recordScore,type Audit,type BusinessInfo} from './profile-audit';
-import {dailyUrl,parseDaily,parseTerms,period,type Report} from './business-performance';
+import {dailyUrl,metrics,parseDaily,parseTerms,period,reportChunks,type Series,type Snapshot,type Report} from './business-performance';
 
 const auditKey=(id:string)=>'profile-audit:'+id;
 async function get<T>(url:string,token:string,service:string):Promise<T>{
@@ -101,4 +101,87 @@ export async function weeklyAudit(workspace:string,time:number){
   const all=(await locations(u)).sort((a,b)=>a.id.localeCompare(b.id));
   if(slot===0)await savedAudits(u);
   for(let i=slot;i<all.length;i+=36)await runAudit(u,all[i].id);
+}
+
+// Keep dates once for all seven series. Null and zero have different meanings.
+type CacheRow=Omit<Snapshot,'series'> & {rows:Record<string,(number|null)[]>;account:string};
+function pack(series:Series){
+  const rows:CacheRow['rows']={};
+  metrics.forEach((k,i)=>{
+    for(const [day,value] of Object.entries(series[k]||{})){
+      (rows[day]??=Array(metrics.length).fill(null))[i]=value;
+    }
+  });
+  return rows;
+}
+function unpack(cache:CacheRow,start:string):Snapshot{
+  const {rows,id,month,at,historyAt,error,keywords,keywordError}=cache;
+  const series:Series={};
+  for(const [day,values] of Object.entries(rows)){
+    if(day<start)continue;
+    values.forEach((value,i)=>{if(value!==null)(series[metrics[i]]??={})[day]=value;});
+  }
+  return {id,month,at,historyAt,error,keywords,keywordError,series};
+}
+const dayMs=86400000;
+export async function performanceSnapshot(u:string,id:string,refresh:boolean):Promise<Snapshot>{
+  const {location}=await owned(u,id);
+  const key='performance:'+id;
+  const now=new Date(),at=now.toISOString(),today=localDate(at),month=previousMonth(monthKey(now));
+  // The longest selector spans 731 days and has an equally long comparison.
+  const range=period(addDays(today,-730),today,now);
+  const saved=await read<CacheRow>(u,key);
+  if(saved&&now.getTime()-Date.parse(saved.historyAt)>=30*dayMs){
+    await db().prepare('DELETE FROM settings WHERE id=?').bind(u+':'+key).run();
+  }
+  const prior=saved&&saved.account===location.account&&now.getTime()-Date.parse(saved.historyAt)<30*dayMs
+    ?unpack(saved,range.previousStart):null;
+  if(!refresh&&prior&&localDate(prior.at)===today&&now.getTime()-Date.parse(prior.at)<900000)return prior;
+  const renew=!prior||!!prior.error||now.getTime()-Date.parse(prior.historyAt)>=7*dayMs;
+  const token=await accessToken(u);
+  const result:Snapshot={id,at,month,historyAt:renew?at:prior.historyAt,series:{}};
+  const chunks=reportChunks(range);
+  for(const [i,part] of chunks.entries()){
+    const first=period(part.start,part.end,now).previousStart;
+    if(i>0&&!renew){
+      // Older days cannot overlap with this refresh, even after midnight.
+      for(const k of metrics)for(const [d,n] of Object.entries(prior.series[k]||{})){
+        if(d<=part.end)(result.series[k]??={})[d]=n;
+      }
+      break;
+    }
+    try{
+      const response=await get<Parameters<typeof parseDaily>[0]>(dailyUrl(id,first,part.end),token,service);
+      const values=parseDaily(response,first,part.end);
+      if(!Object.keys(values).length&&i>0)break;
+      for(const k of metrics)if(values[k])Object.assign(result.series[k]??={},values[k]);
+    }catch(e){
+      const error=(e as Error).message;
+      if(i===0){
+        if(!prior||/403|izin pengelola|Hubungkan ulang/.test(error))throw e;
+        return {...prior,error:'Menampilkan data sebelumnya. '+error};
+      }
+      // Google may reject requests beyond the available history.
+      if(!error.includes('(400)'))result.error='Riwayat belum lengkap. '+error;
+      if(prior){
+        result.historyAt=prior.historyAt;
+        for(const k of metrics)for(const [d,n] of Object.entries(prior.series[k]||{})){
+          if(d<=part.end)(result.series[k]??={})[d]=n;
+        }
+      }
+      break;
+    }
+  }
+  if(prior?.month===month&&prior.keywords&&!refresh&&!renew){
+    result.keywords=prior.keywords;
+  }else if(!result.error?.includes('Batas permintaan')){
+    try{result.keywords=await keywordReport(u,id,month);}
+    catch(e){result.keywordError=(e as Error).message;}
+  }
+  const current=await owned(u,id);
+  if(current.location.account!==location.account)throw Error('Akun lokasi berubah. Muat ulang dashboard.');
+  const {series,...metadata}=result;
+  const row:CacheRow={...metadata,account:location.account,rows:pack(series)};
+  await write(u,key,row);
+  return result;
 }
