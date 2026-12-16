@@ -4,9 +4,9 @@ import {ChevronDown,MapPin,Search,X} from 'lucide-react';
 import type {Location} from './metrics';
 import {filterLocations,matchingLocations,toggleLocations} from './performance-locations';
 
-type Props={locations:Location[];ids:string[];onChange:(ids:string[])=>void};
+type Props={purpose:'audit'|'performa';locations:Location[];ids:string[];onChange:(ids:string[])=>void};
 
-export default function PerformancePicker({locations,ids,onChange}:Props){
+export default function ReportLocationPicker({purpose,locations,ids,onChange}:Props){
   const [open,setOpen]=useState(false),[query,setQuery]=useState('');
   const [draft,setDraft]=useState<string[]>([]);
   const root=useRef<HTMLDivElement>(null),trigger=useRef<HTMLButtonElement>(null),input=useRef<HTMLInputElement>(null);
@@ -52,7 +52,7 @@ export default function PerformancePicker({locations,ids,onChange}:Props){
   return <div className="location-picker perf-picker" ref={root} onKeyDown={e=>{
     if(e.key==='Escape'&&open){e.preventDefault();finish();}
   }}>
-    <button ref={trigger} type="button" className="location-trigger" aria-label={'Pilih lokasi performa · '+title}
+    <button ref={trigger} type="button" className="location-trigger" aria-label={'Pilih lokasi '+purpose+' · '+title}
       aria-haspopup="dialog" aria-expanded={open} onClick={()=>{
         setQuery('');setDraft(ids.length?selected.map(l=>l.id):[]);setOpen(!open);
       }}><MapPin size={15}/><span>{title}</span><ChevronDown size={14}/></button>

@@ -29,7 +29,12 @@
 .report-blank{text-align:center;padding:44px 18px}
 .report-blank svg{margin:0 auto 12px;color:var(--orange)}
 .report-blank p{max-width:62ch;margin:8px auto}
-.audit-row{padding:18px 22px;border-top:1px solid var(--border);display:grid;width:100%;text-align:left;align-items:center;grid-template-columns:minmax(150px,2.5fr) minmax(85px,1fr) 110px minmax(120px,1.3fr) 18px;gap:20px;font-size:12px}
+.audit-message{display:flex;align-items:center;gap:9px;background:#edf9f2;color:#166444;border:1px solid #cfeada;border-radius:8px;padding:12px 16px;overflow-wrap:anywhere}
+.audit-message svg{flex-shrink:0}
+.audit-entry{border-top:1px solid var(--border);display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;padding-right:20px}
+.audit-entry .audit-single{padding:9px 12px;min-width:116px;color:#af451c;border-color:#f6cfbb}
+.audit-entry .audit-single:hover:not(:disabled){background:#fff5ee}
+.audit-row{padding:18px 16px 18px 22px;display:grid;overflow-wrap:anywhere;width:100%;text-align:left;align-items:center;grid-template-columns:minmax(150px,2.5fr) minmax(85px,1fr) 110px minmax(120px,1.3fr) 18px;gap:20px;font-size:12px}
 .audit-row[aria-expanded=true],.audit-row:hover:not(:disabled){background:#fff7f1}
 .audit-row[aria-expanded=true]>svg{transform:rotate(180deg)}
 .audit-row:disabled{opacity:1;color:#64717e}
@@ -84,13 +89,20 @@
 @media(max-width:1150px){
  .report-cards.five{grid-template-columns:repeat(3,minmax(0,1fr))}
  .audit-row{gap:12px;padding:15px}
+ .audit-entry{gap:4px;padding-right:14px}
 }
-@media(max-width:950px){
- .report-cards,.report-cards.five{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+@media(max-width:1040px){
  .audit-row{grid-template-columns:minmax(0,1fr) auto 16px}
  .audit-row>span:first-child{grid-column:span 2}
  .audit-row>svg{grid-row:1;grid-column:3}
  .audit-row>span:nth-child(4){grid-column:span 3}
+}
+@media(max-width:620px){
+ .audit-entry{grid-template-columns:minmax(0,1fr);padding:0 0 12px;gap:0}
+ .audit-entry .audit-single{justify-self:end;margin:0 15px}
+}
+@media(max-width:950px){
+ .report-cards,.report-cards.five{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
  .audit-detail{padding:13px}
  .report-cards .panel{padding:13px}
  .reports .panel-head{align-items:flex-start}

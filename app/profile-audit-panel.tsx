@@ -1,6 +1,6 @@
 'use client';
 import {Fragment,useEffect,useState} from 'react';
-import {CheckCircle2,ChevronDown,ArrowUpRight,ShieldCheck,AlertCircle,ClipboardList,Clock3} from 'lucide-react';
+import {CheckCircle2,ChevronDown,ArrowUpRight,ShieldCheck,AlertCircle,ClipboardList,Clock3,RefreshCw} from 'lucide-react';
 import type {Location} from './metrics';
 import {formatDay} from './periods';
 import {level,age,type Action,type Audit} from './profile-audit';
@@ -8,7 +8,7 @@ import {locationMapLinks} from './location-map-links';
 import {previewAudit} from './report-preview';
 import {clientApi} from './client-api';
 import ListPagination,{usePagination} from './list-pagination';
-import {Run,stamp,fmt} from './report-controls';
+import {useAuditRun,stamp,fmt} from './report-controls';
 
 const status=(a?:Audit)=>!a?'Belum diaudit':age(a.at,new Date())>=7?'Audit ulang':level(a.score);
 const labels=['Optimal','Perlu optimasi','Prioritas','Data parsial','Audit ulang','Belum diaudit'];
@@ -58,7 +58,11 @@ export default function ProfileAuditPanel({all,locations,demo,onAction,busy}:{
       if(alive)setReports(Object.fromEntries(data.map(a=>[a.id,a])));
     }).catch(e=>{if(alive)setError(e.message);}).finally(()=>{if(alive)setLoading(false);});
     return ()=>{alive=false;};
-  },[demo,all]);
+  },[demo]);
+  const run=useAuditRun(audit=>{
+    setReports(prev=>({...prev,[audit.id]:audit}));
+  },demo?l=>previewAudit(l,all,all.findIndex(item=>item.id===l.id)):undefined);
+  const disabled=loading||busy||!!run.progress;
   const results=locations.map(l=>({l,a:reports[l.id],label:status(reports[l.id])}));
   const valid=results.filter(x=>labels.indexOf(x.label)<3);
   const avg=valid.length?valid.reduce((sum,x)=>sum+x.a.score!,0)/valid.length:null;
@@ -66,13 +70,22 @@ export default function ProfileAuditPanel({all,locations,demo,onAction,busy}:{
     sort==='title'?x.l.title.localeCompare(y.l.title,'id'):sort==='time'?(x.a?.at||'').localeCompare(y.a?.at||''):
       sort==='high'?(y.a?.score??-1)-(x.a?.score??-1):(x.a?.score??-1)-(y.a?.score??-1));
   const scope=locations.map(l=>l.id).join(',');
+  const groupLabel=filter!=='Semua status'?'Audit hasil filter':locations.length===all.length?'Audit semua':'Audit pilihan';
   const pager=usePagination(list,[scope,filter,sort].join('|'));
   return <div className="reports">
     <div className="report-line">
       <div><h2>Kesehatan profil</h2><p>Audit mingguan setiap Kamis mulai 09.00 WITA. Pemeriksaan tidak mengubah profil Google.</p></div>
-      {!demo&&<Run key={scope} locations={locations} label="Jalankan audit sekarang" disabled={loading||busy} body={{kind:'audit'}}
-        receive={(id,data)=>{if(data){setError('');setReports(prev=>({...prev,[id]:data as Audit}));}}}/>}
+      <div className="report-run">
+        <button className="button primary" type="button" disabled={disabled||!list.length} onClick={()=>run.start(list.map(item=>item.l))}>
+          <RefreshCw size={15} className={run.progress?'spin':''}/>
+          {run.progress?'Mengaudit '+(run.progress.index+1)+' / '+run.progress.total+' lokasi':groupLabel+' ('+list.length+')'}
+        </button>
+        {run.progress&&run.progress.total>1&&<button type="button" className="button" disabled={run.stopping} onClick={run.stop}>
+          {run.stopping?'Menyelesaikan lokasi ini…':'Hentikan'}</button>}
+      </div>
     </div>
+    {run.message&&<div role="status" className="audit-message"><CheckCircle2 size={16}/>{run.message}</div>}
+    {run.errors.length>0&&<div role="alert" className="report-warning">{run.errors.map(e=><div key={e}>{e}</div>)}</div>}
     {error&&<div role="alert" className="report-warning">{error}</div>}
     <div className="report-cards">{[
       {name:'Skor rata-rata',n:fmt(avg),sub:valid.length+' dari '+locations.length+' audit lengkap',Icon:ClipboardList},
@@ -90,17 +103,25 @@ export default function ProfileAuditPanel({all,locations,demo,onAction,busy}:{
           <select aria-label="Urutkan audit" value={sort} onChange={e=>setSort(e.target.value)}><option value="low">Skor terendah</option><option value="high">Skor tertinggi</option><option value="title">Nama lokasi</option><option value="time">Audit terlama</option></select>
         </div>
       </div>
-      {!loading&&!valid.length&&!demo&&!Object.keys(reports).length&&<p className="report-inset">Klik “Jalankan audit sekarang” untuk memeriksa profil yang dipilih.</p>}
+      {!loading&&!valid.length&&!demo&&!Object.keys(reports).length&&<p className="report-inset">Pilih Audit di baris cabang untuk memeriksa satu lokasi, atau gunakan tombol di atas untuk memeriksa semua lokasi pilihan.</p>}
       {pager.items.map(({l,a,label})=>{
         const show=expanded===l.id;
+        const running=run.progress?.id===l.id;
+        const action=running?'Mengaudit…':a?'Audit ulang':'Audit';
         const failed=a?.checks.filter(c=>c.pass===false);
         return <Fragment key={l.id}>
-          <button className="audit-row" disabled={!a} aria-expanded={show} onClick={()=>setExpanded(show?'':l.id)}>
+          <div className="audit-entry">
+          <button type="button" className="audit-row" disabled={!a} aria-expanded={show} onClick={()=>setExpanded(show?'':l.id)}>
             <span><b>{l.title}</b><small>{stamp(a?.at)}</small></span>
             <span className="audit-score"><b>{a?.score??'—'} / 100</b><progress value={a?.score??0} max="100"/></span>
             <span className={'pill '+color(label)}>{label}</span>
             <span>{a?failed?.length+' perbaikan · '+a.alerts.length+' catatan':'Menunggu audit'}</span><ChevronDown size={16}/>
           </button>
+          <button type="button" className="button audit-single" aria-label={action+' · '+l.title}
+            disabled={disabled} aria-busy={running} onClick={()=>run.start([l])}>
+            <RefreshCw size={14} className={running?'spin':''}/>{action}
+          </button>
+          </div>
           {show&&a&&<Detail a={a} l={l} onAction={onAction} demo={demo}/>}
         </Fragment>;
       })}
