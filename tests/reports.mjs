@@ -42,7 +42,50 @@ const info={
 const start='2024-03-01',end='2024-03-01',range=s.period(start,end);
 assert.equal(range.previousStart,'2024-02-29');
 assert.throws(()=>s.period('2024-02-30',end));
-assert.throws(()=>s.period('2023-01-01',end));
+assert.throws(()=>s.period('2022-01-01',end));
+const twoYears=s.period('2023-01-01','2024-12-31');
+assert.equal(twoYears.length,731);
+const days=s.datesFor(twoYears).current.map(day=>({day,value:1,complete:true,available:1}));
+for(const interval of Object.keys(s.intervals)){
+  const bars=s.chartBars(days,interval);
+  assert.equal(bars.reduce((n,b)=>n+b.value,0),731);
+  assert.equal(bars[0].start,'2023-01-01');
+  assert.equal(bars.at(-1).end,'2024-12-31');
+}
+assert.deepEqual(s.chartBars(days,'year').map(b=>[b.label,b.value,b.partial]),[['2023',365,false],['2024',366,false]]);
+assert.equal(s.chartBars(days,'month')[13].value,29);
+assert.equal(s.chartBars(days,'quarter')[4].label,'Q1 2024');
+assert.equal(s.chartBars(days,'quarter')[4].value,91);
+const weeks=s.chartBars(days.slice(0,10),'week');
+assert.deepEqual(weeks.map(b=>[b.value,b.partial]),[[1,true],[7,false],[2,true]]);
+const partialDays=[{...days[0],value:null,complete:false},{...days[1],value:0},{...days[2],value:3}];
+assert.equal(s.chartBars(partialDays,'month')[0].complete,false);
+assert.equal(s.chartBars(partialDays,'month')[0].value,3);
+assert.deepEqual(s.chartBars(partialDays,'day').map(x=>x.value),[null,0,3]);
+for(const length of [1,90,91,180,365,366,731]){
+  const r=s.period(days[0].day,days[length-1].day);
+  const chunks=s.reportChunks(r);
+  assert.equal(chunks.length,Math.ceil(length/90));
+  const combined=chunks.reverse().flatMap(c=>{
+    const p=s.period(c.start,c.end),dates=s.datesFor(p);
+    assert.ok(p.length<=90);
+    return [...dates.previous,...dates.current];
+  });
+  assert.deepEqual(combined,[...s.datesFor(r).previous,...s.datesFor(r).current]);
+}
+let received=0;
+const merged=await s.loadSeries(id,twoYears,async dates=>{
+  received++;
+  return {id,at:now,series:{CALL_CLICKS:{[dates.end]:42}}};
+},()=>received===2);
+assert.equal(Object.keys(merged.series.CALL_CLICKS).length,2);
+const some=await s.loadSeries(id,twoYears,async dates=>{
+  if(dates.end!==twoYears.end)throw Error('Unavailable');
+  return {id,at:now,series:{CALL_CLICKS:{[dates.end]:42}}};
+},()=>false);
+assert.match(some.error,/Unavailable/);
+assert.equal(some.series.CALL_CLICKS[twoYears.end],42);
+
 assert.throws(()=>s.period(start,'2099-01-01'));
 const daily={multiDailyMetricTimeSeries:[{dailyMetricTimeSeries:s.metrics.map((dailyMetric,i)=>({dailyMetric,timeSeries:{datedValues:[
   {date:{year:2024,month:2,day:29},value:'10'},{date:{year:2024,month:3,day:1},value:i===5?undefined:'15'}
@@ -98,6 +141,7 @@ assert.ok(stale.alerts.some(x=>x.includes('pin')));
 assert.equal(stale.checks.find(x=>x.title.includes('UTM')).pass,false);
 assert.equal(stale.checks.find(x=>x.title.includes('LIVE')).pass,false);
 assert.equal(s.recordScore(stale,{history:[{day:'2020-01-01',score:100}]}).history.length,0);
+assert.equal((await post({kind:'daily',id,start:twoYears.start,end:twoYears.end})).status,400);
 const report=await (await post({kind:'daily',id,start,end})).json();
 assert.deepEqual(calls.at(-1).searchParams.getAll('dailyMetrics'),s.metrics);
 assert.equal(calls.at(-1).searchParams.get('dailyRange.start_date.day'),'29');

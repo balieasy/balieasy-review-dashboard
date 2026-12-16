@@ -71,6 +71,7 @@ export async function runAudit(u:string,id:string){
 const service='Business Profile Performance API';
 export async function dailyReport(u:string,id:string,start:string,end:string):Promise<Report>{
   const range=period(start,end);
+  if(range.length>90)throw Error('Permintaan metrik terlalu panjang. Muat ulang dashboard.');
   await owned(u,id);
   const url=dailyUrl(id,range.previousStart,end);
   const response=await get<Parameters<typeof parseDaily>[0]>(url,await accessToken(u),service);

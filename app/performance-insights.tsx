@@ -2,8 +2,8 @@
 import {useCallback,useEffect,useMemo,useState} from 'react';
 import {ArrowUpDown,ChevronRight,MapPin,Search} from 'lucide-react';
 import {localDate,monthKey,previousMonth,type Location} from './metrics';
-import {addDays,formatDay,rangeLabel} from './periods';
-import {groupKeys,highlights,period,titles,totals,type Group,type KeywordPage,type Report} from './business-performance';
+import {addDays,rangeLabel} from './periods';
+import {chartBars,datesFor,intervalBounds,intervals,type PerformanceInterval,groupKeys,highlights,period,titles,totals,type Group,type KeywordPage,type Report} from './business-performance';
 import ListPagination,{usePagination} from './list-pagination';
 import {clientApi} from './client-api';
 import {previewReport} from './report-preview';
@@ -35,7 +35,7 @@ function Keywords({location,demo}:{location:Location;demo:boolean}){
   const pager=usePagination(data?.terms||[],month);
   return <section className="panel">
     <div className="panel-head"><div><h2>Kata pencarian bulanan</h2>
-      <p>Bulan penuh, terpisah dari grafik harian. Tanda &lt; menunjukkan batas dari Google.</p></div>
+      <p>Bulan penuh, terpisah dari periode grafik. Tanda &lt; menunjukkan batas dari Google.</p></div>
       <input type="month" disabled={busy} value={month} max={latest} aria-label="Bulan kata pencarian" onChange={e=>{if(e.target.value&&e.target.value<=latest&&e.target.value!==month){setBusy(true);setData(undefined);setError('');setMonth(e.target.value);}}}/></div>
     {pager.items.map(t=><div key={t.term} className="report-term"><Search size={14}/><span>{t.term}</span><b>{t.limited?'< ':''}{fmt(t.value)}</b></div>)}
     {busy&&<p className="report-inset">Memuat kata pencarian…</p>}
@@ -48,23 +48,27 @@ function Keywords({location,demo}:{location:Location;demo:boolean}){
 
 type Range=ReturnType<typeof period>;
 type Props={locations:Location[];demo:boolean;onSelect:(id:string)=>void};
-const summarize=(reports:Report[],range:Range)=>Object.fromEntries(groupKeys.map(k=>[k,totals(reports,range,k)])) as Record<Group,ReturnType<typeof totals>>;
+const summarize=(reports:Report[],range:Range,dates:ReturnType<typeof datesFor>)=>Object.fromEntries(groupKeys.map(k=>[k,totals(reports,range,k,dates)])) as Record<Group,ReturnType<typeof totals>>;
 
-function Results({locations,demo,onSelect,range}:{range:Range}&Props){
+function Results({locations,demo,onSelect,range,interval}:{range:Range;interval:PerformanceInterval}&Props){
+  const dates=useMemo(()=>datesFor(range),[range]);
   const [reports,setReports]=useState<Record<string,Report>>({});
   const [active,setActive]=useState<Group>('maps'),[sort,setSort]=useState<Group>('maps'),[asc,setAsc]=useState(false);
   const available=useMemo(()=>locations.map(l=>demo?previewReport(l,range.previousStart,range.end):
     reports[l.id]||{id:l.id,at:'',series:{}} as Report),[locations,demo,range,reports]);
   const loaded=available.filter(r=>Object.keys(r.series).length>0);
-  const stats=useMemo(()=>summarize(available,range),[available,range]);
-  const list=useMemo(()=>locations.map((l,i)=>({l,report:available[i],stats:summarize([available[i]],range)})).sort((a,b)=>{
+  const stats=useMemo(()=>summarize(available,range,dates),[available,range,dates]);
+  const list=useMemo(()=>locations.map((l,i)=>({l,report:available[i],stats:summarize([available[i]],range,dates)})).sort((a,b)=>{
     const x=a.stats[sort].value,y=b.stats[sort].value;
     return x===y?a.l.title.localeCompare(b.l.title,'id'):x===null?1:y===null?-1:(x-y)*(asc?1:-1);
-  }),[available,range,locations,sort,asc]);
+  }),[available,range,locations,sort,asc,dates]);
   const pager=usePagination(list,sort+asc+locations.map(l=>l.id).join(','));
-  const chart=stats[active],max=Math.max(1,...chart.days.map(r=>r.value||0));
+  const chart=stats[active],unit=intervals[interval].unit;
+  const bars=useMemo(()=>chartBars(chart.days,interval),[chart,interval]);
+  const max=Math.max(1,...bars.map(b=>b.value??0));
+  const wide=bars.length>12;
   const trends=highlights(list.map(x=>({title:x.l.title,stats:x.stats[active]})));
-  const peak=chart.complete&&chart.value?chart.days.find(day=>day.value===max):null;
+  const peak=chart.complete?bars.filter(b=>!b.partial&&b.value).sort((a,b)=>b.value!-a.value!)[0]:null;
   const earliest=loaded.map(r=>r.at).sort()[0];
   return <>
     <div className="report-line">
@@ -90,11 +94,11 @@ function Results({locations,demo,onSelect,range}:{range:Range}&Props){
         </button>;
       })}</div>
       <section className="panel">
-        <div className="panel-head"><div><h2>{titles[active]} per hari</h2>
+        <div className="panel-head"><div><h2>{titles[active]} per {unit}</h2>
           <p>Pilih kartu di atas untuk mengganti metrik. Periode sebelumnya {fmt(chart.previous)}{!chart.previousComplete&&chart.previous!==null?' (parsial)':''}.</p></div>
         </div>
         {(peak||trends.count>0)&&<div className="report-findings">
-          {peak&&<div><strong>Hari tertinggi</strong><b>{formatDay(peak.day)}</b><span>{fmt(peak.value)} {titles[active].toLowerCase()}</span></div>}
+          {peak&&<div><strong>{interval==='day'?'Hari':unit[0].toUpperCase()+unit.slice(1)+' penuh'} tertinggi</strong><b>{peak.label}</b><span>{fmt(peak.value)} {titles[active].toLowerCase()}</span></div>}
           {[trends.up,trends.down].map(item=>item&&<div key={item.change}>
             <strong>{locations.length===1?'Perubahan':item.change>0?'Kenaikan terbesar':'Penurunan terbesar'}</strong>
             <b>{item.title}</b><span className={item.change>0?'positive':'negative'}>{item.change>0?'+':''}{fmt(item.change)} · {fmt(item.from)} → {fmt(item.to)}</span>
@@ -102,13 +106,28 @@ function Results({locations,demo,onSelect,range}:{range:Range}&Props){
           {trends.count>0&&!trends.up&&!trends.down&&<div><strong>Perubahan</strong><b>Jumlah tetap</b></div>}
         </div>}
         {trends.count>0&&locations.length>1&&<p className="report-inset">Perubahan jumlah {titles[active].toLowerCase()} dihitung dari {trends.count} lokasi dengan data lengkap di kedua periode.</p>}
-        <div className="report-chart" aria-label={titles[active]}>
+        <div className="report-chart" aria-label={titles[active]+' per '+unit}>
           <div><span>{fmt(max)}</span><span>0</span></div>
-          <div className="report-bars">{chart.days.map(p=><button type="button" key={p.day}
-            aria-label={formatDay(p.day)+' · '+fmt(p.value)} data-value={formatDay(p.day)+' · '+fmt(p.value)}
-            className={p.value===null?'missing':''}><span style={{height:p.value===null?'0':Math.max(0.8,p.value/max*100)+'%'}}/></button>)}</div>
+          <div className="report-scroll" key={interval}>
+            <div className="report-bars" style={{minWidth:bars.length*(wide?16:74)}}>
+              {bars.map((p,i)=>{
+                const text=p.dates+' · '+fmt(p.value)+(p.value!==null&&!p.complete?' (data parsial)':'');
+                const tick=interval==='quarter'||interval==='year'||interval==='month'?p.label:p.start.slice(8)+'/'+p.start.slice(5,7);
+                return <button type="button" key={p.start} aria-label={text} title={text}
+                  className={p.value===null?'missing':!p.complete?'incomplete':p.partial?'clipped':''}>
+                  <span style={{height:p.value?Math.max(0.8,p.value/max*100)+'%':'0'}}/>
+                  {(!wide||i%6===2)&&<small>{tick}{p.partial?'*':''}</small>}
+                  <em>{text}</em>
+                </button>;
+              })}
+            </div>
+          </div>
         </div>
-        <div className="chart-ends"><span>{formatDay(range.start)}</span><span>{formatDay(range.end)}</span></div>
+        <div className="chart-ends">
+          {interval==='week'&&<span>Senin–Minggu</span>}
+          {bars.some(b=>b.partial)&&<span>* Hanya tanggal dalam rentang pilihan.</span>}
+          {bars.some(b=>!b.complete)&&<span>Arsir menunjukkan data parsial. Abu-abu berarti data tidak tersedia.</span>}
+        </div>
         <p className="report-inset">Tayangan menjumlahkan ponsel dan desktop. Satu pelanggan bisa tercatat di kedua perangkat. Klik telepon tidak menjamin panggilan tersambung. Tanda — berarti belum tersedia. Total parsial hanya menjumlahkan data yang diterima.</p>
       </section>
       <section className="panel"><div className="panel-head"><div><h2>Interaksi per lokasi</h2>
@@ -127,17 +146,30 @@ function Results({locations,demo,onSelect,range}:{range:Range}&Props){
 }
 export default function PerformanceInsights(props:Props){
   const today=localDate(new Date().toISOString()),yesterday=addDays(today,-1);
+  const [interval,setIntervalChoice]=useState<PerformanceInterval>('day');
+  const yearStart=(Number(yesterday.slice(0,4))-1)+'-01-01';
   const [preset,setPreset]=useState('30'),[start,setStart]=useState(addDays(today,-30)),[end,setEnd]=useState(yesterday);
   const range=useMemo(()=>{try{return period(start,end);}catch{return null;}},[start,end]);
   return <div className="reports">
     <div className="report-tools">
-      <select aria-label="Periode performa" value={preset} onChange={e=>{
+      <label>Periode <select aria-label="Periode performa" value={preset} onChange={e=>{
         const n=e.target.value;setPreset(n);
-        if(n!=='custom'){setStart(addDays(today,-Number(n)));setEnd(yesterday);}
-      }}>{['7','30','90'].map(n=><option key={n} value={n}>{n} hari hingga kemarin</option>)}<option value="custom">Rentang manual</option></select>
+        if(n==='years'){setStart(yearStart);setEnd(yesterday);}
+        else if(n==='months'){setStart((Number(today.slice(0,4))-1)+today.slice(4,7)+'-01');setEnd(addDays(today.slice(0,7)+'-01',-1));}
+        else if(n!=='custom'){setStart(addDays(today,-Number(n)));setEnd(yesterday);}
+      }}>{['7','30','90'].map(n=><option key={n} value={n}>{n} hari hingga kemarin</option>)}<option value="months">12 bulan penuh terakhir</option>
+        <option value="years">Tahun lalu hingga kemarin</option><option value="custom">Rentang manual</option></select></label>
       {preset==='custom'&&<><label>Mulai <input type="date" max={end||today} value={start} onChange={e=>setStart(e.target.value)}/></label>
         <label>Sampai <input type="date" min={start} max={today} value={end} onChange={e=>setEnd(e.target.value)}/></label></>}
     </div>
-    {range?<Results {...props} key={start+end} range={range}/>:<p role="alert" className="report-warning">Pilih 1–90 hari hingga hari ini.</p>}
+    <div className="performance-interval" role="group" aria-label="Interval grafik">
+      {(Object.keys(intervals) as PerformanceInterval[]).map(key=><button type="button" key={key}
+        aria-pressed={interval===key} onClick={()=>setIntervalChoice(key)}>{intervals[key].label}</button>)}
+    </div>
+    {range&&interval!=='day'&&end<=intervalBounds(start,interval).end&&
+      <p>Rentang ini hanya mencakup satu {intervals[interval].unit}. <button className="text-button" onClick={()=>{
+        setPreset('years');setStart(yearStart);setEnd(yesterday);
+      }}>Lihat sejak awal tahun lalu →</button></p>}
+    {range?<Results {...props} key={start+end} range={range} interval={interval}/>:<p role="alert" className="report-warning">Pilih 1–731 hari hingga hari ini.</p>}
   </div>;
 }

@@ -18,7 +18,11 @@ Skor 0–100 menggunakan kriteria internal yang dapat diubah di `app/profile-aud
 
 ## Performa
 
-Pilih periode 7, 30, 90 hari hingga kemarin atau rentang manual 1–90 hari. Klik **Ambil data Google**, lalu pilih kartu metrik untuk melihat grafik hariannya. Periode pembanding langsung mendahului periode pilihan dan durasinya sama. Dashboard menghitung perubahan persentase hanya bila kedua periode lengkap dan nilai awal lebih dari nol. Cabang dengan kenaikan dan penurunan terbesar dipilih berdasarkan selisih jumlah pada periode lengkap. Tanda * menandai total parsial.
+Pilih periode 7, 30 atau 90 hari hingga kemarin, 12 bulan kalender penuh, sejak awal tahun lalu hingga kemarin, atau rentang manual hingga 731 hari. Klik **Ambil data Google**, lalu pilih kartu metrik. Rentang panjang dimuat bertahap dari tanggal terbaru. Ketersediaan riwayat mengikuti data yang dikembalikan Google.
+
+Pilih **Harian**, **Mingguan** (Senin–Minggu), **Bulanan**, **Kuartalan** (Q1–Q4), atau **Tahunan**. Mengganti interval menjumlahkan data harian yang sudah dimuat tanpa mengambilnya lagi. Tanda * di sumbu waktu berarti hanya sebagian periode kalender yang dipilih. Sorotan periode tertinggi hanya menggunakan periode kalender penuh dengan data lengkap. Arahkan kursor atau ketuk batang untuk melihat rentang dan nilainya.
+
+ Periode pembanding langsung mendahului periode pilihan dan durasinya sama. Dashboard menghitung perubahan persentase hanya bila kedua periode lengkap dan nilai awal lebih dari nol. Cabang dengan kenaikan dan penurunan terbesar dipilih berdasarkan selisih jumlah pada periode lengkap. Tanda * menandai total parsial.
 
 Pilih satu lokasi untuk memuat kata pencarian per bulan penuh. Nilai seperti **< 15** menunjukkan batas yang dilaporkan Google. Dashboard mempertahankan batas tersebut tanpa mengubahnya menjadi jumlah pasti. Data performa tetap di memori halaman.
 

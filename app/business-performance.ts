@@ -1,4 +1,4 @@
-import {addDays,daysBetween,validDate} from './periods';
+import {addDays,calendarInterval,daysBetween,formatDay,intervalLabel,rangeLabel,validDate,type SeriesInterval} from './periods';
 import {localDate} from './metrics';
 
 export const metricNames={
@@ -21,10 +21,11 @@ export type Group=keyof typeof groups;
 export const titles:Record<Group,string>={maps:'Tayangan Maps',search:'Tayangan Search',routes:'Permintaan rute',calls:'Klik telepon',web:'Klik situs'};
 export const groupKeys=Object.keys(groups) as Group[];
 export function period(start:string,end:string,now=new Date()){
-  if(!validDate(start)||!validDate(end)||end<start||end>localDate(now.toISOString())||daysBetween(start,end)>90)
-    throw Error('Pilih rentang 1–90 hari hingga hari ini.');
+  if(!validDate(start)||!validDate(end)||end<start||end>localDate(now.toISOString())||daysBetween(start,end)>731)
+    throw Error('Pilih rentang 1–731 hari hingga hari ini.');
   const length=daysBetween(start,end);
-  return {start,end,previousStart:addDays(start,-length),previousEnd:addDays(start,-1),length};
+  const previousStart=addDays(start,-length);
+  return {start,end,previousStart,previousEnd:addDays(start,-1),length};
 }
 export function dailyUrl(id:string,start:string,end:string){
   const params=new URLSearchParams();
@@ -68,23 +69,26 @@ export function parseTerms(body:Keywords):KeywordPage{
   }
   return {terms,next:body.nextPageToken||''};
 }
-export function totals(reports:Report[],range:ReturnType<typeof period>,key:Group){
+export function datesFor(range:ReturnType<typeof period>){
+  const dates=(start:string)=>Array.from({length:range.length},(_,i)=>addDays(start,i));
+  return {current:dates(range.start),previous:dates(range.previousStart)};
+}
+export function totals(reports:Report[],range:ReturnType<typeof period>,key:Group,dates=datesFor(range)){
   const keys=groups[key];
-  function window(start:string){
-    const days=Array.from({length:range.length},(_,i)=>{
-      const day=addDays(start,i);
+  function window(labels:string[]){
+    const days=labels.map(day=>{
       let sum=0,available=0;
       for(const r of reports)for(const k of keys){
         const n=r.series[k]?.[day];
         if(n!==undefined){sum+=n;available++;}
       }
-      return {day,value:available?sum:null,available};
+      return {day,value:available?sum:null,available,complete:available>0&&available===keys.length*reports.length};
     });
     const available=days.reduce((s,x)=>s+x.available,0);
     return {days,value:available?days.reduce((s,x)=>s+(x.value??0),0):null,
       complete:available>0&&available===range.length*keys.length*reports.length};
   }
-  const current=window(range.start),previous=window(range.previousStart);
+  const current=window(dates.current),previous=window(dates.previous);
   const delta=current.complete&&previous.complete&&previous.value?100*(current.value!-previous.value)/previous.value:null;
   return {...current,previous:previous.value,previousComplete:previous.complete,delta};
 }
@@ -96,4 +100,70 @@ export function highlights(rows:{title:string;stats:ReturnType<typeof totals>}[]
   }).sort((a,b)=>b.change-a.change||a.title.localeCompare(b.title,'id'));
   const up=changes[0],down=changes.at(-1);
   return {count:changes.length,up:up?.change>0?up:null,down:down&&down.change<0?down:null};
+}
+
+export type PerformanceInterval=SeriesInterval|'year';
+export const intervals:Record<PerformanceInterval,{label:string;unit:string}>={
+  day:{label:'Harian',unit:'hari'},week:{label:'Mingguan',unit:'minggu'},
+  month:{label:'Bulanan',unit:'bulan'},quarter:{label:'Kuartalan',unit:'kuartal'},year:{label:'Tahunan',unit:'tahun'}
+};
+
+type Bar={start:string;end:string;label:string;value:number|null;partial:boolean;complete:boolean};
+export function intervalBounds(day:string,interval:PerformanceInterval){
+  const year=day.slice(0,4);
+  return interval==='year'?{start:year+'-01-01',end:year+'-12-31'}:calendarInterval(day,interval);
+}
+export function chartBars(days:ReturnType<typeof totals>['days'],interval:PerformanceInterval){
+  const bars:Bar[]=[];
+  let until='',first='';
+  for(const point of days){
+    const day=point.day,year=day.slice(0,4);
+    if(day>until){
+      const bounds=intervalBounds(day,interval);
+      first=bounds.start;
+      until=bounds.end;
+      const label=interval==='year'?year:interval==='week'?'Pekan '+formatDay(first):intervalLabel(day,interval);
+      bars.push({label,start:day,end:day,value:null,partial:false,complete:true});
+    }
+    const bar=bars[bars.length-1];
+    bar.end=day;
+    bar.partial=bar.start!==first||day!==until;
+    bar.complete=bar.complete&&point.complete;
+    if(point.value!==null)bar.value=(bar.value??0)+point.value;
+  }
+  return bars.map(b=>({...b,dates:rangeLabel(b.start,b.end)}));
+}
+
+// Each request returns the selected days plus the same number of preceding days.
+// Walk backwards over the entire comparison window without overlap.
+export function reportChunks(range:ReturnType<typeof period>){
+  const chunks=[];
+  let end=range.end;
+  for(let left=range.length;left>0;left-=90){
+    const n=Math.min(90,left);
+    chunks.push({start:addDays(end,1-n),end});
+    end=addDays(end,-2*n);
+  }
+  return chunks;
+}
+
+export async function loadSeries(id:string,range:ReturnType<typeof period>,
+  fetchPart:(dates:{start:string;end:string})=>Promise<Report>,cancelled:()=>boolean){
+  const result:Report={id,series:{},at:''};
+  for(const dates of reportChunks(range)){
+    if(cancelled())break;
+    try{
+      const part=await fetchPart(dates);
+      if(!result.at)result.at=part.at;
+      for(const metric of metrics){
+        const data=part.series[metric];
+        if(data)Object.assign(result.series[metric]??={},data);
+      }
+    }catch(error){
+      if(!result.at)throw error;
+      result.error='Data periode lama tidak lengkap. '+(error as Error).message;
+      break;
+    }
+  }
+  return result;
 }
