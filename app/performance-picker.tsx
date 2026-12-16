@@ -21,17 +21,27 @@ export default function PerformancePicker({locations,ids,onChange}:Props){
     const viewport=window.visualViewport;
     function fitMenu(){
       if(!menu)return;
-      menu.style.maxHeight=Math.min(490,Math.max(200,(viewport?.height??window.innerHeight)-80))+'px';
-      menu.scrollIntoView({block:'nearest',behavior:'instant'});
+      const height=viewport?.height??window.innerHeight;
+      const below=height+(viewport?.offsetTop??0)-menu.getBoundingClientRect().top-12;
+      const minimum=Math.min(300,Math.max(200,height-70));
+      menu.style.maxHeight=Math.min(490,Math.max(minimum,below))+'px';
     }
-    const observer=new ResizeObserver(fitMenu);
-    if(menu)observer.observe(menu);
-    viewport?.addEventListener('resize',fitMenu);
+    function showMenu(){
+      fitMenu();
+      menu?.scrollIntoView({block:'nearest',behavior:'instant'});
+    }
+    showMenu();
+    window.addEventListener('scroll',fitMenu,{passive:true});
+    window.addEventListener('resize',showMenu);
+    viewport?.addEventListener('resize',showMenu);
+    viewport?.addEventListener('scroll',fitMenu);
     function close(e:PointerEvent){if(!root.current?.contains(e.target as Node))setOpen(false);}
     document.addEventListener('pointerdown',close);
     return ()=>{
-      observer.disconnect();
-      viewport?.removeEventListener('resize',fitMenu);
+      window.removeEventListener('scroll',fitMenu);
+      window.removeEventListener('resize',showMenu);
+      viewport?.removeEventListener('resize',showMenu);
+      viewport?.removeEventListener('scroll',fitMenu);
       document.removeEventListener('pointerdown',close);
     };
   },[open]);
