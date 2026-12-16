@@ -8,6 +8,7 @@
     "nodejs_compat"
   ],
   "workers_dev": true,
+  "triggers": { "crons": ["*/5 1-3 * * THU"] },
   "preview_urls": false,
   "vars": {
     "DASHBOARD_ORIGIN": "https://balieasy-review-dashboard.hello-balieasy.workers.dev",

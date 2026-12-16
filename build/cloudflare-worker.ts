@@ -2,6 +2,11 @@ import sitesWorker from './sites-worker';
 import { googleDashboardGate } from '../lib/google-dashboard-auth';
 
 export default {
+  async scheduled(controller: ScheduledController, env: Cloudflare.Env) {
+    if (!env.GOOGLE_LOGIN_CLIENT_ID || !env.DASHBOARD_WORKSPACE || controller.cron !== '*/5 1-3 * * THU') return;
+    const {weeklyAudit} = await import('../app/reports-server');
+    await weeklyAudit(env.DASHBOARD_WORKSPACE, controller.scheduledTime);
+  },
   async fetch(request: Request, env: Cloudflare.Env, ctx: ExecutionContext<{ CONNECTORS?: import('../lib/connector-contract.mjs').ConnectorBinding }>) {
     const result=await googleDashboardGate(request,env);
     if(result instanceof Response)return result;

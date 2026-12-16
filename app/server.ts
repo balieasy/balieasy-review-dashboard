@@ -73,12 +73,13 @@ export async function callback(u:string,url:URL){
  if(b.scope&&!String(b.scope).split(' ').includes(SCOPE))throw new Error('Izin Business Profile belum diberikan.');
  await write(u,'token',{accessToken:b.access_token,refreshToken,expires:Date.now()+b.expires_in*1000});
  // A new authorization may refer to a different Google account; clear old account data.
+ await db().prepare('DELETE FROM settings WHERE substr(id,1,?)=?').bind((u+':profile-audit:').length,u+':profile-audit:').run();
  await db().prepare('DELETE FROM snapshots WHERE user=?').bind(u).run();await write(u,'locations',[]);
 }
 export async function disconnect(u:string){
  const t=await read<Token>(u,'token');
  if(t){const r=await googleFetch('https://oauth2.googleapis.com/revoke',{method:'POST',body:new URLSearchParams({token:t.refreshToken})});if(!r.ok&&r.status!==400)throw new Error('Google belum berhasil mencabut akses. Coba lagi.');}
- await db().batch([db().prepare('DELETE FROM settings WHERE id IN (?,?)').bind(u+':token',u+':locations'),db().prepare('DELETE FROM snapshots WHERE user=?').bind(u),db().prepare('DELETE FROM oauth_states WHERE user=?').bind(u),db().prepare('DELETE FROM settings WHERE substr(id,1,?)=?').bind((u+':replydraft:').length,u+':replydraft:'),db().prepare('DELETE FROM settings WHERE substr(id,1,?)=?').bind((u+':content:').length,u+':content:'),db().prepare('DELETE FROM settings WHERE substr(id,1,?)=?').bind((u+':content-lock:').length,u+':content-lock:'),db().prepare('DELETE FROM settings WHERE substr(id,1,?)=?').bind((u+':content-performance:').length,u+':content-performance:'),db().prepare('DELETE FROM settings WHERE substr(id,1,?)=?').bind((u+':content-bulk:').length,u+':content-bulk:')]);
+ await db().batch([db().prepare('DELETE FROM settings WHERE substr(id,1,?)=?').bind((u+':profile-audit:').length,u+':profile-audit:'),db().prepare('DELETE FROM settings WHERE id IN (?,?)').bind(u+':token',u+':locations'),db().prepare('DELETE FROM snapshots WHERE user=?').bind(u),db().prepare('DELETE FROM oauth_states WHERE user=?').bind(u),db().prepare('DELETE FROM settings WHERE substr(id,1,?)=?').bind((u+':replydraft:').length,u+':replydraft:'),db().prepare('DELETE FROM settings WHERE substr(id,1,?)=?').bind((u+':content:').length,u+':content:'),db().prepare('DELETE FROM settings WHERE substr(id,1,?)=?').bind((u+':content-lock:').length,u+':content-lock:'),db().prepare('DELETE FROM settings WHERE substr(id,1,?)=?').bind((u+':content-performance:').length,u+':content-performance:'),db().prepare('DELETE FROM settings WHERE substr(id,1,?)=?').bind((u+':content-bulk:').length,u+':content-bulk:')]);
 }
 async function google(url:string,token:string){
  const allowed=['mybusinessaccountmanagement.googleapis.com','mybusinessbusinessinformation.googleapis.com','mybusiness.googleapis.com'];if(!allowed.includes(new URL(url).hostname))throw new Error('Endpoint tidak diizinkan.');

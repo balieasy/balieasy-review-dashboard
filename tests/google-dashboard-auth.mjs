@@ -5,7 +5,7 @@ import {SignJWT,generateKeyPair,exportJWK} from 'jose';
 
 mkdirSync('.sites-runtime/tests',{recursive:true});
 await build({entryPoints:['lib/google-dashboard-auth.ts'],bundle:true,platform:'node',format:'esm',outfile:'.sites-runtime/tests/google-auth-test.mjs'});
-await build({entryPoints:['build/cloudflare-worker.ts'],bundle:true,platform:'node',format:'esm',outfile:'.sites-runtime/tests/google-worker-test.mjs',plugins:[{name:'mock-app',setup(b){b.onResolve({filter:/^\.\/sites-worker$/},()=>({path:'app',namespace:'test'}));b.onLoad({filter:/.*/,namespace:'test'},()=>({contents:`export default {fetch(r){return Response.json({id:r.headers.get('oai-authenticated-user-id'),email:r.headers.get('oai-authenticated-user-email'),forged:r.headers.get('oai-authenticated-user-injected')});}};`,loader:'js'}));}}]});
+await build({entryPoints:['build/cloudflare-worker.ts'],bundle:true,platform:'node',format:'esm',outfile:'.sites-runtime/tests/google-worker-test.mjs',plugins:[{name:'mock-app',setup(b){b.onResolve({filter:/reports-server$/},()=>({path:'reports',namespace:'mock-reports'}));b.onLoad({filter:/.*/,namespace:'mock-reports'},()=>({contents:'export async function weeklyAudit() {}'}));b.onResolve({filter:/^\.\/sites-worker$/},()=>({path:'app',namespace:'test'}));b.onLoad({filter:/.*/,namespace:'test'},()=>({contents:`export default {fetch(r){return Response.json({id:r.headers.get('oai-authenticated-user-id'),email:r.headers.get('oai-authenticated-user-email'),forged:r.headers.get('oai-authenticated-user-injected')});}};`,loader:'js'}));}}]});
 const a=await import('../.sites-runtime/tests/google-auth-test.mjs');
 const worker=(await import('../.sites-runtime/tests/google-worker-test.mjs')).default;
 const now=Date.now(),seconds=Math.floor(now/1000);
