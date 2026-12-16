@@ -16,10 +16,24 @@ export default function PerformancePicker({locations,ids,onChange}:Props){
   const title=!ids.length?'Semua lokasi ('+locations.length+')':selected.length===1?selected[0].title:selected.length+' lokasi dipilih';
   useEffect(()=>{
     if(!open)return;
-    input.current?.focus();
+    input.current?.focus({preventScroll:true});
+    const menu=root.current?.querySelector<HTMLElement>('.location-menu');
+    const viewport=window.visualViewport;
+    function fitMenu(){
+      if(!menu)return;
+      menu.style.maxHeight=Math.min(490,Math.max(200,(viewport?.height??window.innerHeight)-80))+'px';
+      menu.scrollIntoView({block:'nearest',behavior:'instant'});
+    }
+    const observer=new ResizeObserver(fitMenu);
+    if(menu)observer.observe(menu);
+    viewport?.addEventListener('resize',fitMenu);
     function close(e:PointerEvent){if(!root.current?.contains(e.target as Node))setOpen(false);}
     document.addEventListener('pointerdown',close);
-    return ()=>document.removeEventListener('pointerdown',close);
+    return ()=>{
+      observer.disconnect();
+      viewport?.removeEventListener('resize',fitMenu);
+      document.removeEventListener('pointerdown',close);
+    };
   },[open]);
   function finish(next?:string[]){
     if(next)onChange(next.length===locations.length?[]:next);

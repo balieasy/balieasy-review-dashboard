@@ -101,11 +101,11 @@
 
 .perf-picker{display:flex;gap:6px;max-width:490px;flex-basis:465px}
 .perf-picker .location-trigger{flex:1;min-width:0}
-.perf-picker .location-menu{width:min(490px,calc(100vw - 45px));padding:12px;max-height:min(490px,70dvh);display:flex;flex-direction:column}
+.perf-picker .location-menu{width:min(490px,calc(100vw - 45px));padding:12px;max-height:min(490px,70dvh);scroll-margin:12px;display:flex;flex-direction:column}
 .perf-picker .location-search{flex:none}
 .perf-picker .location-options{min-height:0;overscroll-behavior:contain;max-height:300px}
 .perf-clear{color:#68747d;background:#fff;border-radius:7px;border:1px solid #e2e4e7;padding:10px;display:grid;place-items:center}
-.perf-picker-tools,.perf-picker-footer{display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:10px 2px}
+.perf-picker-tools,.perf-picker-footer{display:flex;flex-shrink:0;gap:10px;flex-wrap:wrap;align-items:center;padding:10px 2px}
 .perf-picker-tools{justify-content:space-between;border-bottom:1px solid #eceff1;color:#aa4219;font-size:12px}
 .perf-picker-tools button{font-size:12px;font-weight:600}
 .perf-option{display:flex;gap:10px;padding:10px;border-radius:7px;align-items:flex-start;font-size:13px;line-height:1.5;cursor:pointer}
